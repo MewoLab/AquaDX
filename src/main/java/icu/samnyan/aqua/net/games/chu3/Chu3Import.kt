@@ -94,6 +94,7 @@ data class Chu3DataExport(
     var userLinkedVerseList: List<Chu3UserLinkedVerse> = emptyList(),
     var userVoteList: List<UserVote> = emptyList(),
     var userLoginBonusList: List<UserLoginBonus> = emptyList(),
+    var userFavoriteList: List<Chu3UserFavorite> = emptyList(),
 ): IExportClass<Chu3UserData> {
     constructor() : this("SDHD",
         Chu3UserData(), UserGameOption(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), ArrayList(), Chu3UserMisc())

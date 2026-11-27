@@ -163,6 +163,12 @@ interface Chu3UserRegionsRepo: Chu3UserLinked<UserRegions> {
     fun findByUserAndRegionId(user: Chu3UserData, regionId: Int): UserRegions?
 }
 
+interface Chu3UserFavoriteRepo : Chu3UserLinked<Chu3UserFavorite> {
+    @Query("select f from ChusanUserFavorite f where f.user = ?1 order by f.id asc")
+    override fun findByUser(user: Chu3UserData): List<Chu3UserFavorite>
+    fun findAllByUser_Card_ExtIdAndFavTypeAndItemKindOrderByIdAsc(extId: Long, favType: Int, itemKind: Int): List<Chu3UserFavorite>
+}
+
 class Chu3GameGachaCardRepo(data: List<GameGachaCard>) : StaticRepo<GameGachaCard, Long>(data, { it.id }) {
     fun findAllByGachaId(gachaId: Int) = data.filter { it.gachaId == gachaId }
 }
@@ -202,6 +208,7 @@ class Chu3Repos(
     val userLinkedVerse: Chu3UserLinkedVerseRepo,
     val userMate: Chu3UserMateRepo,
     val userVote: Chu3UserVoteRepo,
+    val userFavorite: Chu3UserFavoriteRepo,
     val gameData: GameDataService
 ) {
     val gameCharge = StaticRepo(gameData.chu3GameCharges) { it.orderId.toLong() }

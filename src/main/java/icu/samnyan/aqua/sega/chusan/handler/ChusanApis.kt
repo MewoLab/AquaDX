@@ -5,6 +5,7 @@ import icu.samnyan.aqua.sega.allnet.TokenChecker
 import icu.samnyan.aqua.sega.chusan.ChusanController
 import icu.samnyan.aqua.sega.chusan.ChusanData
 import icu.samnyan.aqua.sega.chusan.model.request.UserCMissionResp
+import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserFavorite
 import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserItem
 import icu.samnyan.aqua.sega.chusan.model.userdata.UserMusicDetail
 import icu.samnyan.aqua.sega.general.model.CardStatus
@@ -260,18 +261,20 @@ fun ChusanController.chusanInit() {
     "GetUserFavoriteItem".pagedWithKind("userFavoriteItemList") {
         val kind = parsing { data["kind"]!!.int }
         mapOf("kind" to kind) grabs {
-            val misc = db.userMisc.findSingleByUser_Card_ExtId(uid)
             when (kind) {
-                1 -> misc?.favMusic ?: empty
-                3 -> empty  // TODO: Favorite character
+                1 -> db.userMisc.findSingleByUser_Card_ExtId(uid)?.favMusic ?: empty
+                3 -> db.userFavorite.findAllByUser_Card_ExtIdAndFavTypeAndItemKindOrderByIdAsc(uid, Chu3UserFavorite.FAV_TYPE_ITEM, 3).map { it.itemId }
                 else -> empty
-            }.map { mapOf("id" to it) }
+            }.mapIndexed { i, id -> mapOf("orderId" to i, "id" to id) }
         }
     }
-    "GetUserFavoriteCollection".pagedWithKind("userFavoriteCollectionList") {
-        // TODO
+    "GetUserFavoriteCollection" {
         val kind = parsing { data["itemKind"]!!.int }
-        mapOf("itemKind" to kind) grabs { emptyList() }
+        val lst = if (kind in setOf(1, 3, 8, 9, 13)) {
+            db.userFavorite.findAllByUser_Card_ExtIdAndFavTypeAndItemKindOrderByIdAsc(uid, Chu3UserFavorite.FAV_TYPE_COLLECTION, kind)
+                .mapIndexed { i, fav -> mapOf("orderId" to i, "id" to fav.itemId) }
+        } else empty
+        mapOf("userId" to uid, "itemKind" to kind, "length" to lst.size, "userFavoriteItemList" to lst)
     }
 
     val userPreviewKeys = ("userName,reincarnationNum,level,exp,playerRating,lastGameId,lastRomVersion," +
