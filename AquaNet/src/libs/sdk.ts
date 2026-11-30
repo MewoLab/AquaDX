@@ -8,6 +8,8 @@ import type {
   TrendEntry,
   AquaNetUser, GameOption,
   UserBox,
+  UserCharacter,
+  UserFavorite,
   UserItem,
   Dict,
   GameUserOption
@@ -221,6 +223,12 @@ export const USER = {
 export const USERBOX = {
   getProfile: (): Promise<{ user: UserBox, items: UserItem[] }> =>
     post('/api/v2/game/chu3/user-box', {}),
+  getCharacters: (): Promise<UserCharacter[]> =>
+    post('/api/v2/game/chu3/user-characters', {}),
+  getFavorites: (): Promise<UserFavorite[]> =>
+    post('/api/v2/game/chu3/user-favorite', {}),
+  setFavorite: (d: { favType: number, itemKind: number, itemId: number, isAdd: boolean }) =>
+    post('/api/v2/game/chu3/user-favorite-set', d),
   setUserBox: (d: { field: string, value: number | string }) =>
     post(`/api/v2/game/chu3/user-detail-set`, d),
   getUserProfile: (username: string): Promise<UserBox> =>

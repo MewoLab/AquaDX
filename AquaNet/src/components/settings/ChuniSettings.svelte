@@ -5,18 +5,21 @@
     type AquaNetUser,
     type GameUserOption,
     type UserBox,
+    type UserCharacter,
+    type UserFavorite,
     type UserItem,
   } from "../../libs/generalTypes";
   import { DATA, USER, USERBOX, GAME, SETTING } from "../../libs/sdk";
   import { t, ts } from "../../libs/i18n";
   import { FADE_IN, FADE_OUT, USERBOX_DEFAULT_URL } from "../../libs/config";
-  import { fade, slide } from "svelte/transition";
+  import { fade } from "svelte/transition";
   import StatusOverlays from "../StatusOverlays.svelte";
   import Icon from "@iconify/svelte";
   import GameSettingFields from "./GameSettingFields.svelte";
 
   import { userboxFileProcess, ddsDB, initializeDb } from "../../libs/userbox/userbox"
 
+  import ChuniItemPicker from "./userbox/ChuniItemPicker.svelte";
   import ChuniPenguinComponent from "./userbox/ChuniPenguin.svelte"
   import ChuniUserplateComponent from "./userbox/ChuniUserplate.svelte";
 
@@ -28,31 +31,105 @@
 
   let user: AquaNetUser
   let [loading, error, submitting, preview] = [true, "", "", ""]
-  let changed: string[] = [];
+  let inlineError = ""
 
   let userOptions: GameUserOption = {};
   let userIsUsingPreset = false;
 
+  type NumericUserBoxField = Exclude<keyof UserBox, "userName">
   // Available (unlocked) options for each kind of item
   // In allItems: 'namePlate', 'frame', 'trophy', 'mapIcon', 'systemVoice', 'avatarAccessory'
-  let allItems: Record<string, Record<string, { name: string }>> = {}
+  let allItems: Record<string, Record<string, { name?: string | number; style?: number }>> = {}
   let iKinds = { namePlate: 1, frame: 2, trophy: 3, trophySub1: 4, trophySub2: 5, mapIcon: 8, systemVoice: 9, avatarAccessory: 11, stage: 13 }
+  const favCollectionKinds: Record<string, number> = { namePlate: 1, trophy: 3, mapIcon: 8, systemVoice: 9, stage: 13 }
+  const TROPHY_TIERS = ["normal", "bronze", "silver", "gold", "platinum", "rainbow", "special"] as const
+  type TrophyTier = (typeof TROPHY_TIERS)[number]
+  const trophyFilterOptions = TROPHY_TIERS.map((tier) => ({ value: tier, label: t(`userbox.trophyRarity.${tier}`) }))
+
+  function resolveItemName(entry: { name?: string | number } | undefined, fallback: string): string {
+    const raw = entry?.name
+    if (raw === undefined || raw === null) return fallback
+    const s = String(raw)
+    return s === "" ? fallback : s
+  }
+
+  function getTrophyTier(style: unknown): TrophyTier {
+    switch (style) {
+      case 0: return "normal"
+      case 1: return "bronze"
+      case 2: return "silver"
+      case 3:
+      case 4: return "gold"
+      case 5:
+      case 6: return "platinum"
+      case 7:
+      case 8: return "rainbow"
+      default: return "special"
+    }
+  }
   // In userbox: 'nameplateId', 'frameId', 'trophyId', 'mapIconId', 'voiceId', 'avatar{Wear/Head/Face/Skin/Item/Front/Back}'
   let userbox: UserBox
   let avatarKinds = ['Wear', 'Head', 'Face', 'Skin', 'Item', 'Front', 'Back'] as const
   // iKey should match allItems keys, and ubKey should match userbox keys
-  let userItems: { iKey: string, ubKey: keyof UserBox, items: UserItem[] }[] = []
+  let userItems: { iKey: string, ubKey: NumericUserBoxField, items: UserItem[], favItemKind: number | null }[] = []
+  let characters: UserCharacter[] = []
+  let favorites: UserFavorite[] = []
+  let favoritesLoaded = false
+  let busyFavoriteKey: string | null = null
+  const emptyFavSet = new Set<number>()
   let userNameField: any
 
+  $: favMap = favorites.reduce((acc, f) => {
+    const key = `${f.favType}:${f.itemKind}`
+    let set = acc.get(key)
+    if (!set) {
+      set = new Set<number>()
+      acc.set(key, set)
+    }
+    set.add(f.itemId)
+    return acc
+  }, new Map<string, Set<number>>())
+
+  function selectUserboxItem(field: NumericUserBoxField, value: number) {
+    if (submitting) return
+    const prev = userbox[field]
+    inlineError = ""
+    userbox[field] = value
+    submit(field, prev)
+  }
+
+  async function toggleFavorite(favType: number, itemKind: number, itemId: number, isAdd: boolean) {
+    const key = `${favType}:${itemKind}:${itemId}`
+    if (busyFavoriteKey) return
+    inlineError = ""
+    busyFavoriteKey = key
+    try {
+      await USERBOX.setFavorite({ favType, itemKind, itemId, isAdd })
+      if (isAdd) {
+        if (!favorites.some((f) => f.favType === favType && f.itemKind === itemKind && f.itemId === itemId)) {
+          favorites = [...favorites, { favType, itemKind, itemId }]
+        }
+      } else {
+        favorites = favorites.filter((f) => !(f.favType === favType && f.itemKind === itemKind && f.itemId === itemId))
+      }
+    } catch (e: any) {
+      inlineError = e.message
+    } finally {
+      busyFavoriteKey = null
+    }
+  }
+
   // Submit changes
-  function submit(field: keyof UserBox) {
+  function submit(field: NumericUserBoxField, prevValue?: number) {
     let obj = { field, value: userbox[field] }
     if (submitting) return
     submitting = obj.field
 
     USERBOX.setUserBox(obj)
-      .then(() => changed = changed.filter((c) => c !== obj.field))
-      .catch(e => error = e.message)
+      .catch(e => {
+        if (prevValue !== undefined) userbox[field] = prevValue
+        inlineError = e.message
+      })
       .finally(() => submitting = "")
   }
 
@@ -65,7 +142,7 @@
     if (!profile) return
     userbox = profile.user
     userNameField = {key: "gameUsername", value: userbox.userName, type: "String"}
-    userItems = Object.entries(iKinds).flatMap(([iKey, iKind]) => {
+    userItems = Object.entries(iKinds).flatMap(([iKey, iKind]): { iKey: string, ubKey: NumericUserBoxField, items: UserItem[], favItemKind: number | null }[] => {
       if (iKey != 'avatarAccessory') {
         let ubKey = `${iKey}Id`
         if (iKey.slice('trophy'.length, 'trophy'.length + 3) == "Sub") {
@@ -74,16 +151,28 @@
         }
         if (ubKey == 'namePlateId') ubKey = 'nameplateId'
         if (ubKey == 'systemVoiceId') ubKey = 'voiceId'
-        return [{ iKey, ubKey: ubKey as keyof UserBox,
-          items: profile.items.filter(x => x.itemKind === iKind || (iKey == "trophy" && x.itemKind == 3))
+        return [{ iKey, ubKey: ubKey as NumericUserBoxField,
+          items: profile.items.filter(x => x.itemKind === (iKey === "trophy" ? 3 : iKind)),
+          favItemKind: favCollectionKinds[iKey] ?? null
         }]
       }
 
       return avatarKinds.map((aKind, i) => {
         let items = profile.items.filter(x => x.itemKind === iKind && Math.floor(x.itemId / 100000) % 10 === i + 1)
-        return { iKey, ubKey: `avatar${aKind}` as keyof UserBox, items }
+        return { iKey, ubKey: `avatar${aKind}` as NumericUserBoxField, items, favItemKind: null }
       })
     })
+
+    const [charRes, favRes] = await Promise.allSettled([
+      USERBOX.getCharacters(),
+      USERBOX.getFavorites(),
+    ])
+    characters = charRes.status === "fulfilled" ? charRes.value : []
+    favoritesLoaded = favRes.status === "fulfilled"
+    favorites = favRes.status === "fulfilled" ? favRes.value : []
+    if (charRes.status === "rejected" || favRes.status === "rejected") {
+      inlineError = t("userbox.picker.favoriteError")
+    }
 
     allItems = await DATA.allItems('chu3').catch(_ => {
       loading = false
@@ -266,9 +355,9 @@
   let USERBOX_INSTALLED = false;
   let USERBOX_SUPPORT = "webkitGetAsEntry" in DataTransferItem.prototype;
 
-  type OnlyNumberPropsOf<T extends Record<string, any>> = {[Prop in keyof T as (T[Prop] extends number ? Prop : never)]: T[Prop]}
-  let userboxSelected: keyof OnlyNumberPropsOf<UserBox> = "avatarWear";
-  const userboxNewOptions = ["systemVoice", "frame", "trophy", "mapIcon", "stage"]
+  type AvatarField = `avatar${(typeof avatarKinds)[number]}`;
+  let userboxSelected: AvatarField = "avatarWear";
+  const userboxNewOptions = ["namePlate", "systemVoice", "frame", "trophy", "mapIcon", "stage"]
 
   async function userboxSafeDrop(event: Event & { currentTarget: EventTarget & HTMLInputElement; }) {
     if (!event.target) return null;
@@ -359,86 +448,111 @@
     </div>
   </div>
   <h2>{t("userbox.header.userbox")}</h2>
-  {#if !USERBOX_ENABLED.value || !USERBOX_INSTALLED}
-    <div class="fields">
-      {#each userItems as { iKey, ubKey, items }, i}
-        {#if items.length > 0}
-          <div class="field">
-            <label for={ubKey}>{ts(`userbox.${ubKey}`)}</label>
-            <div>
-              <select bind:value={userbox[ubKey]} id={ubKey} on:change={() => changed = [...changed, ubKey]}>
-                {#each items as option}
-                  <option value={option.itemId}>{allItems[iKey][option.itemId]?.name || `(unknown ${option.itemId})`}</option>
-                {/each}
-              </select>
-              {#if changed.includes(ubKey)}
-                <button transition:slide={{axis: "x"}} on:click={() => submit(ubKey)} disabled={!!submitting}>
-                  {t("settings.profile.save")}
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/if}
-      {/each}
-    </div>
-  {:else}
+  {#if inlineError}
+    <blockquote class="inline-error">
+      <span>{inlineError}</span>
+      <button type="button" on:click={() => (inlineError = "")}>{t("userbox.picker.close")}</button>
+    </blockquote>
+  {/if}
+  {#if USERBOX_ENABLED.value && USERBOX_INSTALLED}
+    {@const activeTrophyName = resolveItemName(allItems.trophy?.[userbox.trophyId], t("userbox.picker.unknown", { id: userbox.trophyId }))}
     <div class="chuni-userbox-container">
-      <ChuniUserplateComponent chuniIsUserbox={true} on:click={() => userboxSelected = "nameplateId"} chuniCharacter={userbox.characterId} chuniLevel={userbox.level.toString()} chuniRating={userbox.playerRating / 100}
-        chuniNameplate={userbox.nameplateId} chuniName={userbox.userName} chuniTrophyName={allItems.trophy[userbox.trophyId].name}></ChuniUserplateComponent>
+      <ChuniUserplateComponent chuniCharacter={userbox.characterId} chuniLevel={userbox.level.toString()} chuniRating={userbox.playerRating / 100}
+        chuniNameplate={userbox.nameplateId} chuniName={userbox.userName} chuniTrophyName={activeTrophyName}></ChuniUserplateComponent>
       <ChuniPenguinComponent chuniWear={userbox.avatarWear} chuniHead={userbox.avatarHead} chuniBack={userbox.avatarBack}
         chuniFront={userbox.avatarFront} chuniFace={userbox.avatarFace} chuniItem={userbox.avatarItem}
         chuniSkin={userbox.avatarSkin}></ChuniPenguinComponent>
     </div>
     <div class="chuni-userbox-row">
       {#each avatarKinds as avatarKind}
-        {#await DDSreader?.getFile(`avatarAccessoryThumbnail:${userbox[`avatar${avatarKind}`].toString().padStart(8, "0")}`) then imageURL}
+        {@const avatarItemId = userbox[`avatar${avatarKind}`]}
+        {@const avatarItemName = resolveItemName(allItems.avatarAccessory?.[avatarItemId], t("userbox.picker.unknown", { id: avatarItemId }))}
+        {#await DDSreader?.getFile(`avatarAccessoryThumbnail:${avatarItemId.toString().padStart(8, "0")}`) then imageURL}
           <button on:click={() => userboxSelected = `avatar${avatarKind}`}>
-            <img src={imageURL} class={userboxSelected == `avatar${avatarKind}` ? "focused" : ""} alt={allItems.avatarAccessory[userbox[`avatar${avatarKind}`]].name} title={allItems.avatarAccessory[userbox[`avatar${avatarKind}`]].name}>
+            <img src={imageURL} class={userboxSelected == `avatar${avatarKind}` ? "focused" : ""} alt={avatarItemName} title={avatarItemName}>
           </button>
         {/await}
       {/each}
     </div>
     <div class="chuni-userbox">
-      {#if userboxSelected == "nameplateId"}
-        {#each userItems.find(f => f.ubKey == "nameplateId")?.items ?? [] as item}
-          {#await DDSreader?.getFile(`nameplate:${item.itemId.toString().padStart(8, "0")}`) then imageURL}
-            <button class="nameplate" on:click={() => {userbox[userboxSelected] = item.itemId; submit(userboxSelected)}}>
-              <img src={imageURL} alt={allItems.namePlate[item.itemId].name} title={allItems.namePlate[item.itemId].name}>
-            </button>
-          {/await}
-        {/each}
-      {:else}
-        {#each userItems.find(f => f.ubKey == userboxSelected)?.items ?? [] as item}
-          {#await DDSreader?.getFile(`avatarAccessoryThumbnail:${item.itemId.toString().padStart(8, "0")}`) then imageURL}
-            <button on:click={() => {userbox[userboxSelected] = item.itemId; submit(userboxSelected)}}>
-              <img src={imageURL} alt={allItems.avatarAccessory[item.itemId].name} title={allItems.avatarAccessory[item.itemId].name}>
-            </button>
-          {/await}
-        {/each}
-      {/if}
-    </div>
-    <div class="fields">
-      {#each userItems.filter(i => userboxNewOptions.includes(i.iKey)) as { iKey, ubKey, items }, i}
-        {#if items.length > 0}
-          <div class="field">
-            <label for={ubKey}>{ts(`userbox.${ubKey}`)}</label>
-            <div>
-              <select bind:value={userbox[ubKey]} id={ubKey} on:change={() => changed = [...changed, ubKey]}>
-                {#each items as option}
-                  <option value={option.itemId}>{allItems[iKey][option.itemId]?.name || `(unknown ${option.itemId})`}</option>
-                {/each}
-              </select>
-              {#if changed.includes(ubKey)}
-                <button transition:slide={{axis: "x"}} on:click={() => submit(ubKey)} disabled={!!submitting}>
-                  {t("settings.profile.save")}
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/if}
+      {#each userItems.find(f => f.ubKey == userboxSelected)?.items ?? [] as item}
+        {@const avatarName = resolveItemName(allItems.avatarAccessory?.[item.itemId], t("userbox.picker.unknown", { id: item.itemId }))}
+        {#await DDSreader?.getFile(`avatarAccessoryThumbnail:${item.itemId.toString().padStart(8, "0")}`) then imageURL}
+          <button on:click={() => selectUserboxItem(userboxSelected, item.itemId)}>
+            <img src={imageURL} alt={avatarName} title={avatarName}>
+          </button>
+        {/await}
       {/each}
     </div>
   {/if}
+  <div class="fields">
+    {#if characters.length > 0}
+      {@const useAquaBox = USERBOX_ENABLED.value && USERBOX_INSTALLED && !!DDSreader}
+      <ChuniItemPicker
+        label={ts("userbox.characterId")}
+        items={characters.map((c) => ({
+          id: c.characterId,
+          name: resolveItemName(allItems.chara?.[c.characterId], t("userbox.picker.unknownCharacter", { id: c.characterId })),
+          ddsKey: `characterThumbnail:${c.characterId.toString().padStart(6, "0")}`,
+        }))}
+        selectedId={userbox.characterId}
+        disabled={!!submitting}
+        layout={useAquaBox ? "grid-square" : "list"}
+        pageSize={useAquaBox ? 24 : 50}
+        ddsReader={useAquaBox ? DDSreader : undefined}
+        favoriteIds={favoritesLoaded ? (favMap.get("0:3") ?? emptyFavSet) : null}
+        favoriteLimit={50}
+        favoriteBusy={busyFavoriteKey !== null}
+        onSelect={(id) => selectUserboxItem("characterId", id)}
+        onToggleFavorite={favoritesLoaded ? (id, isAdd) => toggleFavorite(0, 3, id, isAdd) : null}
+      />
+    {/if}
+    {#each (USERBOX_ENABLED.value && USERBOX_INSTALLED ? userItems.filter(i => userboxNewOptions.includes(i.iKey)) : userItems) as { iKey, ubKey, items, favItemKind } (ubKey)}
+      {#if items.length > 0}
+        {@const useAquaBox = USERBOX_ENABLED.value && USERBOX_INSTALLED && !!DDSreader}
+        {@const pickerItems = items.map((option) => {
+          const entry = allItems[iKey]?.[option.itemId]
+          const name = resolveItemName(entry, t("userbox.picker.unknown", { id: option.itemId }))
+          if (iKey === "namePlate") {
+            return {
+              id: option.itemId,
+              name,
+              ddsKey: `nameplate:${option.itemId.toString().padStart(8, "0")}`,
+            }
+          }
+          if (iKey === "trophy") {
+            const tier = getTrophyTier(entry?.style)
+            return {
+              id: option.itemId,
+              name,
+              group: tier,
+              badgeLabel: t(`userbox.trophyRarity.${tier}`),
+              badgeClass: `rarity-${tier}`,
+            }
+          }
+          return { id: option.itemId, name }
+        })}
+        {@const finalItems = (ubKey === "trophyIdSub1" || ubKey === "trophyIdSub2") && !pickerItems.some((item) => item.id === -1)
+          ? [{ id: -1, name: t("userbox.picker.none") }, ...pickerItems]
+          : pickerItems}
+        <ChuniItemPicker
+          label={ts(`userbox.${ubKey}`)}
+          items={finalItems}
+          selectedId={userbox[ubKey]}
+          disabled={!!submitting}
+          layout={iKey === "namePlate" && useAquaBox ? "grid-wide" : "list"}
+          pageSize={iKey === "namePlate" && useAquaBox ? 16 : 50}
+          ddsReader={iKey === "namePlate" && useAquaBox ? DDSreader : undefined}
+          filterOptions={iKey === "trophy" ? trophyFilterOptions : []}
+          favoriteIds={favoritesLoaded && favItemKind !== null ? (favMap.get(`1:${favItemKind}`) ?? emptyFavSet) : null}
+          favoriteLimit={favoritesLoaded && favItemKind !== null ? 30 : 0}
+          favoriteBusy={busyFavoriteKey !== null}
+          onSelect={(id) => selectUserboxItem(ubKey, id)}
+          onToggleFavorite={favoritesLoaded && favItemKind !== null ? (id, isAdd) => toggleFavorite(1, favItemKind, id, isAdd) : null}
+        />
+      {/if}
+    {/each}
+  </div>
 
   {#if USERBOX_INSTALLED}
     <!-- god this is a mess but idgaf atp -->
@@ -559,19 +673,20 @@ p.notice
     opacity: 0
 
 
+.inline-error
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 12px
+  margin-bottom: 12px
+  color: vars.$c-error
+
 .fields
   display: flex
   flex-direction: column
   gap: 12px
   width: 100%
   flex-grow: 0
-
-  label
-    display: flex
-    flex-direction: column
-
-  select
-    width: 100%
 
 .field
   display: flex
@@ -580,15 +695,6 @@ p.notice
 
   label
     max-width: max-content
-
-  > div:not(.bool)
-    display: flex
-    align-items: center
-    gap: 1rem
-    margin-top: 0.5rem
-
-    > select
-      flex: 1
 
 
 .field.boolean
@@ -667,11 +773,6 @@ p.notice
 
     img
       width: 100%
-
-    &.nameplate
-      width: 50%
-      aspect-ratio: unset
-      border: none
 
 .chuni-userbox-container
   display: flex

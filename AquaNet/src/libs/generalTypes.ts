@@ -144,6 +144,18 @@ export interface GameOption {
 export type GameUserOption = Record<string, number>
 
 export interface UserItem { itemKind: number, itemId: number, stock: number }
+export interface UserCharacter {
+  characterId: number,
+  level: number,
+  playCount: number,
+  isValid: boolean,
+  assignIllust: number
+}
+export interface UserFavorite {
+  favType: number,
+  itemKind: number,
+  itemId: number
+}
 export interface UserBox {
   userName: string,
   nameplateId: number,
@@ -154,6 +166,7 @@ export interface UserBox {
   trophyIdSub2: number,
   mapIconId: number,
   voiceId: number,
+  stageId: number,
   avatarWear: number,
   avatarHead: number,
   avatarFace: number,
