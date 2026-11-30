@@ -3,14 +3,21 @@ package icu.samnyan.aqua.net.games.chu3
 import ext.*
 import icu.samnyan.aqua.net.db.AquaUserServices
 import icu.samnyan.aqua.net.games.*
+import icu.samnyan.aqua.net.utils.SUCCESS
 import icu.samnyan.aqua.net.utils.chu3Scores
 import icu.samnyan.aqua.sega.chusan.model.Chu3Repos
 import icu.samnyan.aqua.sega.chusan.model.Chu3UserDataRepo
 import icu.samnyan.aqua.sega.chusan.model.Chu3UserMusicDetailRepo
 import icu.samnyan.aqua.sega.chusan.model.Chu3UserPlaylogRepo
 import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserData
+import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserFavorite
 import icu.samnyan.aqua.sega.chusan.model.userdata.UserGameOption
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.jvm.optionals.getOrNull
 import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.full.declaredMemberProperties
@@ -126,5 +133,52 @@ class Chusan(
     fun userBox(@RP token: String) = us.jwt.auth(token) {
         val u = userDataRepo.findByCard(it.ghostCard) ?: (404 - "Game data not found")
         mapOf("user" to u, "items" to rp.userItem.findAllByUser(u))
+    }
+
+    @API("user-characters")
+    fun userCharacters(@RP token: String) = us.jwt.auth(token) {
+        val u = userDataRepo.findByCard(it.ghostCard) ?: (404 - "Game data not found")
+        rp.userCharacter.findByUser(u)
+    }
+
+    @API("user-favorite")
+    fun userFavorite(@RP token: String) = us.jwt.auth(token) {
+        val u = userDataRepo.findByCard(it.ghostCard) ?: (404 - "Game data not found")
+        rp.userFavorite.findByUser(u)
+    }
+
+    @Autowired lateinit var transManager: PlatformTransactionManager
+    private val trans by lazy { TransactionTemplate(transManager) }
+    private val favoriteLocks = ConcurrentHashMap<Long, Any>()
+
+    @PostMapping("user-favorite-set")
+    fun userFavoriteSet(@RP token: String, @RP favType: Int, @RP itemKind: Int, @RP itemId: Int, @RP isAdd: Boolean) = us.jwt.auth(token) { user ->
+        val validKind = when (favType) {
+            Chu3UserFavorite.FAV_TYPE_ITEM -> itemKind == 3
+            Chu3UserFavorite.FAV_TYPE_COLLECTION -> itemKind in setOf(1, 3, 8, 9, 13)
+            else -> false
+        }
+        if (!validKind || itemId <= 0) (400 - "Invalid parameters")
+
+        synchronized(favoriteLocks.computeIfAbsent(user.auId) { Any() }) {
+            trans.execute {
+                val u = userDataRepo.findByCard(user.ghostCard) ?: (404 - "Game data not found")
+                val existing = rp.userFavorite.findByUserAndFavTypeAndItemKindAndItemId(u, favType, itemKind, itemId)
+                if (isAdd) {
+                    if (existing == null) {
+                        val limit = if (favType == Chu3UserFavorite.FAV_TYPE_ITEM) 50L else 30L
+                        if (rp.userFavorite.countByUserAndFavTypeAndItemKind(u, favType, itemKind) >= limit) {
+                            (400 - "Favorite list is full")
+                        }
+                        rp.userFavorite.save(Chu3UserFavorite(favType, itemKind, itemId).apply { this.user = u })
+                        cardService.updateCardTimestamp(user.ghostCard, name)
+                    }
+                } else if (existing != null) {
+                    rp.userFavorite.delete(existing)
+                    cardService.updateCardTimestamp(user.ghostCard, name)
+                }
+            }
+        }
+        SUCCESS
     }
 }

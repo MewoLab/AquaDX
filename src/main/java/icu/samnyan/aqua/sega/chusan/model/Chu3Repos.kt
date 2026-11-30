@@ -167,6 +167,8 @@ interface Chu3UserFavoriteRepo : Chu3UserLinked<Chu3UserFavorite> {
     @Query("select f from ChusanUserFavorite f where f.user = ?1 order by f.id asc")
     override fun findByUser(user: Chu3UserData): List<Chu3UserFavorite>
     fun findAllByUser_Card_ExtIdAndFavTypeAndItemKindOrderByIdAsc(extId: Long, favType: Int, itemKind: Int): List<Chu3UserFavorite>
+    fun findByUserAndFavTypeAndItemKindAndItemId(user: Chu3UserData, favType: Int, itemKind: Int, itemId: Int): Chu3UserFavorite?
+    fun countByUserAndFavTypeAndItemKind(user: Chu3UserData, favType: Int, itemKind: Int): Long
 }
 
 class Chu3GameGachaCardRepo(data: List<GameGachaCard>) : StaticRepo<GameGachaCard, Long>(data, { it.id }) {

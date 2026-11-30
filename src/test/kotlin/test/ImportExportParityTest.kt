@@ -5,6 +5,7 @@ import ext.parseJackson
 import icu.samnyan.aqua.net.games.chu3.Chu3DataExport
 import icu.samnyan.aqua.net.games.mai2.Maimai2DataExport
 import icu.samnyan.aqua.net.games.ongeki.OngekiDataExport
+import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserFavorite
 import icu.samnyan.aqua.sega.chusan.model.userdata.Chu3UserLinkedVerse
 import icu.samnyan.aqua.sega.chusan.model.userdata.UserCharge
 import icu.samnyan.aqua.sega.chusan.model.userdata.UserCourse
@@ -39,6 +40,7 @@ class ImportExportParityTest : StringSpec({
             userGachaList = listOf(UserGacha().apply { dailyGachaDate = timestamp })
             userLinkedVerseList = listOf(Chu3UserLinkedVerse().apply { clearDate = timestamp })
             userLoginBonusList = listOf(UserLoginBonus(lastUpdateDate = timestamp))
+            userFavoriteList = listOf(Chu3UserFavorite(Chu3UserFavorite.FAV_TYPE_COLLECTION, 3, 1001))
         }
 
         assertJsonRoundTrip(data)
