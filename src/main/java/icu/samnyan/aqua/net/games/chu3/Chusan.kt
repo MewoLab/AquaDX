@@ -158,7 +158,7 @@ class Chusan(
             Chu3UserFavorite.FAV_TYPE_COLLECTION -> itemKind in setOf(1, 3, 8, 9, 13)
             else -> false
         }
-        if (!validKind || itemId <= 0) (400 - "Invalid parameters")
+        if (!validKind || itemId < 0) (400 - "Invalid parameters")
 
         synchronized(favoriteLocks.computeIfAbsent(user.auId) { Any() }) {
             trans.execute {
