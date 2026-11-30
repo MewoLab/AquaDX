@@ -46,13 +46,18 @@ export default class DDSCache {
      * @param path Image path
      */
     getFromDatabase(path: string): Promise<Blob | null> {
-        return new Promise(async (resolve, reject) => {
+        return new Promise(async (resolve) => {
             if (this.userboxURL.value != "") {
                 let targetPath = path.replaceAll(":", "/");
-                let response = await fetch(`${this.userboxURL.value}/${targetPath}.chu`).then(b => b.blob()).catch(reject);
-                if (response)
-                    return resolve(response);
-            };
+                try {
+                    let res = await fetch(`${this.userboxURL.value}/${targetPath}.chu`);
+                    if (res.ok)
+                        return resolve(await res.blob());
+                } catch (_) {
+                    // ignore network errors and treat asset as missing
+                }
+                return resolve(null);
+            }
             if (!this.db)
                 return resolve(null);
             let transaction = this.db.transaction(["dds"], "readonly");

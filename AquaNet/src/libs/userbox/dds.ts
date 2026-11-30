@@ -102,11 +102,11 @@ export class DDS {
     /**
      * @description Loads a DDS file into the internal canvas object.
      * @param buffer Uint8Array to load DDS from. 
-     * @returns String if failed to load, void if success
+     * @returns True if loaded successfully, false otherwise
      */
-    load(buffer: Uint8Array) {
+    load(buffer: Uint8Array): boolean {
         let header = this.loadHeader(buffer);
-        if (!header) return;
+        if (!header) return false;
         
         let compressionMode: GLenum = this.ext.COMPRESSED_RGBA_S3TC_DXT1_EXT;
 
@@ -121,8 +121,10 @@ export class DDS {
                 case DDS_COMPRESSION_TYPE_MARKERS_MAP.DXT5:
                     compressionMode = this.ext.COMPRESSED_RGBA_S3TC_DXT5_EXT;
                     break;
+                default:
+                    return false;
             };
-        } else return; 
+        } else return false;
 
         /* Initialize and configure the texture */
         let texture = this.gl.createTexture();
@@ -156,6 +158,7 @@ export class DDS {
 
         this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4);
         this.gl.deleteTexture(texture);
+        return true;
     };
     
     /**
@@ -174,8 +177,8 @@ export class DDS {
      * @description Helper function to load in a Blob
      * @input Blob to use
      */
-    async fromBlob(input: Blob) {
-        this.load(new Uint8Array(await input.arrayBuffer()));
+    async fromBlob(input: Blob): Promise<boolean> {
+        return this.load(new Uint8Array(await input.arrayBuffer()));
     }
     
     /**
@@ -201,20 +204,25 @@ export class DDS {
         }
     };
 
+    private async readDdsBytes(path: string): Promise<Uint8Array | null> {
+        const file = await this.cache?.getFromDatabase(path);
+        if (file == null) return null;
+        const buffer = new Uint8Array(await file.arrayBuffer());
+        if (!this.loadHeader(buffer)) return null;
+        return buffer;
+    }
+
     /**
      * @description Retrieve a file from the IndexedDB database and load it into the DDS loader
      * @param path File path
      * @returns Whether or not the attempt to retrieve the file was successful
      */
-    loadFile(path: string) : Promise<boolean> {
-        return new Promise(async r => {
-            let file = await this.cache?.getFromDatabase(path)
-            if (file != null)
-                await this.fromBlob(file)
-            r(file != null)
-        })
+    async loadFile(path: string) : Promise<boolean> {
+        const buffer = await this.readDdsBytes(path);
+        if (!buffer) return false;
+        return this.load(buffer);
     };
-    
+
     /**
      * @description Retrieve a file from a path
      * @param path File path
@@ -224,17 +232,18 @@ export class DDS {
     async getFile(path: string, fallback?: string) : Promise<string> {
         if (this.cache?.cached(path))
             return this.cache.find(path) ?? ""
-        if (!await this.loadFile(path))
-            if (fallback) {
-                if (!await this.loadFile(fallback))
-                    return "";
-            } else
-                return ""
-        let blob = await this.getBlob("image/png");
-        if (!blob) return ""
-        return this.cache?.save(
-            path, URL.createObjectURL(blob)
-        ) ?? "";
+        const buffer = (await this.readDdsBytes(path)) ?? (fallback ? await this.readDdsBytes(fallback) : null);
+        if (!buffer) return "";
+        return this.enqueue(async () => {
+            if (this.cache?.cached(path))
+                return this.cache.find(path) ?? ""
+            if (!this.load(buffer)) return "";
+            let blob = await this.getBlob("image/png");
+            if (!blob) return ""
+            return this.cache?.save(
+                path, URL.createObjectURL(blob)
+            ) ?? "";
+        });
     };
 
     /**
@@ -248,32 +257,35 @@ export class DDS {
      * @returns An object URL which correlates to a Blob
      */
     async getFileFromSheet(path: string, x: number, y: number, w: number, h: number, s?: number, color?: RGB): Promise<string> {
-        if (!await this.loadFile(path))
-            return "";
-        this.canvas2D.width = w * (s ?? 1);
-        this.canvas2D.height = h * (s ?? 1);
-        this.ctx.drawImage(this.canvasGL, x, y, w, h, 0, 0, w * (s ?? 1), h * (s ?? 1));
-        
-        if (color) {
-            let colorData = this.ctx.getImageData(0, 0, this.canvas2D.width, this.canvas2D.height);
-            for (let i = 0; colorData.data.length > i; i++)
-                switch (i % 4) {
-                    case 0:
-                        colorData.data[i] *= (color.r / 255); break;
-                    case 1:
-                        colorData.data[i] *= (color.g / 255); break;
-                    case 2:
-                        colorData.data[i] *= (color.b / 255); break;
-                }
-            this.ctx.putImageData(colorData, 0, 0);
-        }
+        const buffer = await this.readDdsBytes(path);
+        if (!buffer) return "";
+        return this.enqueue(async () => {
+            if (!this.load(buffer)) return "";
+            this.canvas2D.width = w * (s ?? 1);
+            this.canvas2D.height = h * (s ?? 1);
+            this.ctx.drawImage(this.canvasGL, x, y, w, h, 0, 0, w * (s ?? 1), h * (s ?? 1));
 
-        /* We don't want to cache this, it's a spritesheet piece. */
-        return URL.createObjectURL(await this.get2DBlob("image/png") ?? new Blob([]));
+            if (color) {
+                let colorData = this.ctx.getImageData(0, 0, this.canvas2D.width, this.canvas2D.height);
+                for (let i = 0; colorData.data.length > i; i++)
+                    switch (i % 4) {
+                        case 0:
+                            colorData.data[i] *= (color.r / 255); break;
+                        case 1:
+                            colorData.data[i] *= (color.g / 255); break;
+                        case 2:
+                            colorData.data[i] *= (color.b / 255); break;
+                    }
+                this.ctx.putImageData(colorData, 0, 0);
+            }
+
+            /* We don't want to cache this, it's a spritesheet piece. */
+            return URL.createObjectURL(await this.get2DBlob("image/png") ?? new Blob([]));
+        });
     };
-    
+
     /**
-     * @description Retrieve a file and scale it by a specified scale factor 
+     * @description Retrieve a file and scale it by a specified scale factor
      * @param path File path
      * @param s Scale factor
      * @param fallback Path to a file to fallback to if loading this file fails
@@ -282,17 +294,18 @@ export class DDS {
     async getFileScaled(path: string, s: number, fallback?: string): Promise<string> {
         if (this.cache?.cached(path, s))
             return this.cache.find(path, s) ?? ""
-        if (!await this.loadFile(path))
-            if (fallback) {
-                if (!await this.loadFile(fallback))
-                    return "";
-            } else
-                return "";
-        this.canvas2D.width = this.canvasGL.width * (s ?? 1);
-        this.canvas2D.height = this.canvasGL.height * (s ?? 1);
-        this.ctx.drawImage(this.canvasGL, 0, 0, this.canvasGL.width, this.canvasGL.height, 0, 0, this.canvasGL.width * (s ?? 1), this.canvasGL.height * (s ?? 1));
+        const buffer = (await this.readDdsBytes(path)) ?? (fallback ? await this.readDdsBytes(fallback) : null);
+        if (!buffer) return "";
+        return this.enqueue(async () => {
+            if (this.cache?.cached(path, s))
+                return this.cache.find(path, s) ?? ""
+            if (!this.load(buffer)) return "";
+            this.canvas2D.width = this.canvasGL.width * (s ?? 1);
+            this.canvas2D.height = this.canvasGL.height * (s ?? 1);
+            this.ctx.drawImage(this.canvasGL, 0, 0, this.canvasGL.width, this.canvasGL.height, 0, 0, this.canvasGL.width * (s ?? 1), this.canvasGL.height * (s ?? 1));
 
-        return this.cache?.save(path, URL.createObjectURL(await this.get2DBlob("image/png") ?? new Blob([])), s) ?? "";
+            return this.cache?.save(path, URL.createObjectURL(await this.get2DBlob("image/png") ?? new Blob([])), s) ?? "";
+        });
     };
 
     /**
@@ -343,6 +356,14 @@ export class DDS {
                 `An error occurred linking the program: ${this.gl.getProgramInfoLog(program)}`,
             );
     };
+
+    private decodeQueue: Promise<unknown> = Promise.resolve();
+
+    private enqueue<T>(task: () => Promise<T>): Promise<T> {
+        const next = this.decodeQueue.then(task, task);
+        this.decodeQueue = next.then(() => undefined, () => undefined);
+        return next;
+    }
 
     canvas2D: HTMLCanvasElement = document.createElement("canvas");
     canvasGL: HTMLCanvasElement = document.createElement("canvas");
