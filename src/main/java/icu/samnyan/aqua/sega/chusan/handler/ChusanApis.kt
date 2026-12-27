@@ -102,6 +102,11 @@ fun ChusanController.chusanInit() {
         mapOf("length" to lst.size, "userLinkedVerseList" to lst, "userId" to uid)
     }
 
+    "GetUserLoginChallenge" {
+        val lst = db.userLoginChallenge.findByUser_Card_ExtId(uid)
+        mapOf("length" to lst.size, "userLoginChallengeList" to lst, "userId" to uid)
+    }
+
     "GetUserRecMusic".paged("userRecMusicList") {
         // musicId: int, recMusicList: string
         // musicId cannot be the same with the id in recMusicList

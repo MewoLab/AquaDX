@@ -66,5 +66,6 @@ class Chu3UserAll(
     var userUnlockChallengeList: List<Chu3UserChallenge>? = null,
     var userLinkedVerseList: List<Chu3UserLinkedVerse>? = null,
     var userMateList: List<UserMate>? = null,
-    var userVoteList: List<UserVote>? = null
+    var userVoteList: List<UserVote>? = null,
+    var userLoginChallengeList: List<UserLoginChallenge>? = null
 )
