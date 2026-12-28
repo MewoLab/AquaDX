@@ -86,6 +86,11 @@ interface Chu3UserLinkedVerseRepo : Chu3UserLinked<Chu3UserLinkedVerse> {
     fun findByUserAndLinkedVerseId(user: Chu3UserData, linkedVerseId: Int): Chu3UserLinkedVerse?
 }
 
+interface Chu3UserLoginChallengeRepo : Chu3UserLinked<UserLoginChallenge> {
+    fun findAllByUser(user: Chu3UserData): List<UserLoginChallenge?>
+    fun findByUserAndChallengeId(user: Chu3UserData, challengeId: Int): UserLoginChallenge?
+}
+
 
 interface Chu3UserDataRepo : GenericUserDataRepo<Chu3UserData> {
     fun findTopByLastClientIdOrderByLastPlayDateDesc(lastClientId: String): Chu3UserData?
@@ -202,6 +207,7 @@ class Chu3Repos(
     val userLinkedVerse: Chu3UserLinkedVerseRepo,
     val userMate: Chu3UserMateRepo,
     val userVote: Chu3UserVoteRepo,
+    val userLoginChallenge: Chu3UserLoginChallengeRepo,
     val gameData: GameDataService
 ) {
     val gameCharge = StaticRepo(gameData.chu3GameCharges) { it.orderId.toLong() }

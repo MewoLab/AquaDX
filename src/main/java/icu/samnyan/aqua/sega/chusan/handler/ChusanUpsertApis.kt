@@ -178,6 +178,13 @@ fun ChusanController.upsertApiInit() {
                 }.distinctBy { it.voteId }.mapApply {
                     id = db.userVote.findByUserAndVoteId(u, voteId)?.id ?: 0 }) }
 
+            userLoginChallengeList?.let { list ->
+                db.userLoginChallenge.saveAll(list.map{
+                    it.apply{ it.user = u }
+                }.distinctBy { it.challengeId }.mapApply {
+                    id = db.userLoginChallenge.findByUserAndChallengeId(u, challengeId)?.id ?: 0 }) }
+
+
             // Need testing
 //            userLoginBonusList?.let { list ->
 //                db.userLoginBonus.saveAll(list.distinctBy { it["presetId"] as String }.map {
