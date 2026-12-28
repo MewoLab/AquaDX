@@ -32,15 +32,16 @@ Multipurpose game server for ALL.Net games.
 > [!WARNING]  
 > CHUNITHM pre-NEW!! and maimai pre-DX are no longer supported after February 6th, 2026 and all associated data will be removed.
 
-| Game                   | Latest Ver.           | Initial Ver.        | Notes                                                       | Web UI | Import      | AES |
-|------------------------|-----------------------|---------------------|-------------------------------------------------------------|--------|-------------|-----|
-| SDHD: CHUNITHM         | 2.50 (Mate)           | 2.00 (NEW)          |                                                             | ✅    |  ✅          | ✅  |
-| SDEZ: maimai DX        | 1.70 (MAGiCAL)        | 1.00 (DX)           | Currently most new features are stubbed                     | ✅    |  ✅          | ✅  | 
-| SDGA: maimai DX (Intl) | 1.65 (CiRCLE PLUS)    | 1.00 (DX)           |                                                             | ✅    |  ✅          | ✅  |
-| SDED: Card Maker       | 1.39                  | N/A                 | Thanks [@Becods](https://github.com/Becods)                 | ❌    |  ❌          | ❌  |
-| SDDT: O.N.G.E.K.I.     | 1.60 (Re:Fresh Act 2) | N/A                 |                                                             | ✅    |  ✅          | ❌  |
-| SBZV: Project DIVA     | 7.10                  | N/A                 | Minimal support                                             | ❌    |  ❌          | 🔓  |
-| SDFE: Wacca            | 3.07 (REVERSE)        | N/A                 | Later versions are EOS patches                              | ✅    |  ❌          | 🔓  |
+| Game                   | Latest Supported Ver. | Initial Supported Ver. | Notes                                                       | Web UI | Import      | AES |
+|------------------------|-----------------------|------------------------|-------------------------------------------------------------|--------|-------------|-----|
+| SDHD: CHUNITHM         | 2.55 (MATE PLUS)      | 2.00 (NEW!!)           |                                                             | ✅    |  ✅         | ✅  |
+| SDGS: CHUNITHM (Intl)  | 1.70 (MATE)           | 1.10 (NEW!!)           | Some events may be missing as we don't focus on SDGS        | ✅    |  ✅         | ✅  |
+| SDEZ: maimai DX        | 1.70 (MAGiCAL)        | 1.00 (DX)              |                                                             | ✅    |  ✅         | ✅  | 
+| SDGA: maimai DX (Intl) | 1.65 (CiRCLE PLUS)    | 1.00 (DX)              |                                                             | ✅    |  ✅         | ✅  |
+| SDED: CARD MAKER       | 1.39                  | N/A                    | Thanks [@Becods](https://github.com/Becods)                 | ❌    |  ❌         | ❌  |
+| SDDT: O.N.G.E.K.I.     | 1.60 (Re:Fresh Act 2) | N/A                    |                                                             | ✅    |  ✅         | ❌  |
+| SBZV: Project DIVA     | 7.10                  | N/A                    | Minimal support                                             | ❌    |  ❌         | 🔓  |
+| SDFE: WACCA            | 3.07 (REVERSE)        | N/A                    | Later versions are EOS patches                              | ✅    |  ❌         | 🔓  |
 
 <!-- A majority of them have been left as N/A for initial version as they do not appear to have restrictions -->
 
